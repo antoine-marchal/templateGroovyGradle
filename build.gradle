@@ -1,0 +1,137 @@
+plugins {
+    id 'groovy'
+}
+java {
+    // Compile sources as Java 11
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
+// Make sure Groovy compilation also targets 11
+tasks.withType(GroovyCompile).configureEach {
+    sourceCompatibility = '11'
+    targetCompatibility = '11'
+}
+// ---- Project configuration variables ----
+ext {
+    appMainClass = 'com.example.Main'
+    appBaseName  = 'my-groovy-project'
+    appVersion   = '1.0.0'
+    appExeName   = "${appBaseName}.exe"
+    launch4jExe  = "l4j/launch4j.exe"
+}
+
+
+// Set Gradle project version (used in archive name)
+version = appVersion
+
+repositories {
+    // No remote repositories: all dependencies are local JARs in lib/
+}
+
+sourceSets {
+    main {
+        groovy {
+            // Groovy sources are directly in src
+            srcDirs = ['src']
+        }
+        java {
+            // Java sources in src also
+            srcDirs = ['src']
+        }
+    }
+}
+
+// Dependencies are the JARs present in lib/
+// (including groovy-all-x.y.z.jar)
+dependencies {
+    implementation fileTree(dir: 'lib', include: ['*.jar'])
+}
+
+// Fat JAR task
+tasks.register('fatJar', Jar) {
+    group = 'build'
+    description = 'Build an executable JAR containing all dependencies.'
+
+    // JAR name: appBaseName-appVersion-all.jar
+    archiveBaseName.set(appBaseName)
+    archiveVersion.set(appVersion)
+    //archiveClassifier.set('all')
+    destinationDirectory.set(file("$projectDir/dist"))
+
+    // Compiled classes from main source set
+    from sourceSets.main.output
+
+    // Include the content of all JARs on the runtime classpath
+    dependsOn configurations.runtimeClasspath
+    from {
+        configurations.runtimeClasspath
+                .filter { it.name.endsWith('.jar') }
+                .collect { zipTree(it) }
+    }
+
+    // Avoid errors for duplicate files (MANIFEST, etc.)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+
+    // Main class to run when executing the JAR
+    manifest {
+        attributes 'Main-Class': appMainClass
+    }
+}
+
+// Run task
+tasks.register('run', JavaExec) {
+    group = 'application'
+    description = 'Run the Groovy application.'
+
+    // Class containing main()
+    mainClass.set(appMainClass)
+
+    // Classpath: compiled classes + libs
+    classpath = sourceSets.main.runtimeClasspath
+
+    // Ensure everything is compiled before running
+    dependsOn 'classes'
+}
+tasks.register('fatExe', Exec) {
+    group = 'distribution'
+    description = 'Build a Windows EXE (using Launch4j) from the fat JAR.'
+
+    // First build the fat JAR
+    dependsOn tasks.named('fatJar')
+
+    doFirst {
+        // Paths for JAR and EXE
+        def jarFile  = file("$projectDir/dist/${appBaseName}-${appVersion}.jar")
+        def exeFile  = file("$projectDir/dist/${appExeName}")
+        def cfgFile  = file("$buildDir/launch4j/launch4j.xml")
+
+        // Ensure config directory exists
+        cfgFile.parentFile.mkdirs()
+
+        // Generate Launch4j config file
+        cfgFile.text = """
+        <launch4jConfig>
+            <dontWrapJar>false</dontWrapJar>
+            <headerType>console</headerType>
+            <jar>${jarFile.absolutePath}</jar>
+            <outfile>${exeFile.absolutePath}</outfile>
+            <errTitle>${appBaseName}</errTitle>
+            <cmdLine></cmdLine>
+            <chdir>.</chdir>
+            <priority>normal</priority>
+            <downloadUrl></downloadUrl>
+            <supportUrl></supportUrl>
+            <classPath>
+                <mainClass>${appMainClass}</mainClass>
+            </classPath>
+            <jre>
+                <minVersion>11</minVersion>
+                <bundledJrePath>jre</bundledJrePath>
+            </jre>
+        </launch4jConfig>
+        """.stripIndent()
+
+        commandLine launch4jExe, cfgFile.absolutePath
+    }
+}
