@@ -127,7 +127,6 @@ tasks.register('fatExe', Exec) {
             </classPath>
             <jre>
                 <minVersion>11</minVersion>
-                <bundledJrePath>jre</bundledJrePath>
             </jre>
         </launch4jConfig>
         """.stripIndent()
