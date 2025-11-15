@@ -1,5 +1,4 @@
 package com.example
-import com.example.Person
 import picocli.CommandLine
 import picocli.CommandLine.Command
 import picocli.CommandLine.Option
